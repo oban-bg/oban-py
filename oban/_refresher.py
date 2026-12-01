@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING, Any
 
 from . import telemetry
-from ._looper import Looper
+from ._looper import Loop, Looper
 
 if TYPE_CHECKING:
     from ._leader import Leader
@@ -42,7 +41,7 @@ class Refresher(Looper):
         self._producers = producers
         self._query = query
 
-        self._loop_task = None
+        self._loop = Loop("oban-refresher")
 
         self._validate(interval=interval, max_age=max_age)
 
@@ -59,29 +58,14 @@ class Refresher(Looper):
             raise ValueError(f"max_age must be positive, got {max_age}")
 
     async def start(self) -> None:
-        self._loop_task = asyncio.create_task(self._loop(), name="oban-refresher")
+        self._loop.every(self._interval, self._step)
 
     async def stop(self) -> None:
-        if self._loop_task:
-            self._loop_task.cancel()
+        await self._loop.stop()
 
-            try:
-                await self._loop_task
-            except asyncio.CancelledError:
-                pass
-
-    async def _loop(self) -> None:
-        while True:
-            try:
-                await asyncio.sleep(self._interval)
-
-                await self._refresh()
-                await self._cleanup()
-            except asyncio.CancelledError:
-                break
-            except Exception:  # noqa: S110
-                # Reported by the span's exception event
-                pass
+    async def _step(self) -> None:
+        await self._refresh()
+        await self._cleanup()
 
     async def _refresh(self) -> None:
         with telemetry.span("oban.refresher.refresh", {}) as collector:

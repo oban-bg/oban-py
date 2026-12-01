@@ -369,7 +369,10 @@ class TestProducerCancellation:
         producer._produce = produce
         producer.notify()
 
-        task = asyncio.create_task(producer._loop())
+        producer._loop.every(None, producer._step)
+
+        task = producer._loop._task
+
         await asyncio.wait_for(producing.wait(), timeout=1.0)
         task.cancel()
 

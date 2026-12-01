@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import logging
 import re
@@ -12,7 +11,7 @@ from zoneinfo import ZoneInfo
 import orjson
 
 from . import telemetry
-from ._looper import Looper
+from ._looper import Loop, Looper
 from .worker import worker_name
 
 logger = logging.getLogger(__name__)
@@ -325,49 +324,44 @@ class Scheduler(Looper):
         self._query = query
         self._timezone = ZoneInfo(timezone)
 
-        self._loop_task = None
         self._last_target = None
+        self._loop = Loop("oban-cron")
+        self._target = None
 
     async def start(self) -> None:
-        self._loop_task = asyncio.create_task(self._loop(), name="oban-cron")
+        self._loop.every(self._until_target, self._tick)
 
     async def stop(self) -> None:
-        if not self._loop_task:
+        await self._loop.stop()
+
+    def _until_target(self) -> float:
+        now = self._now()
+
+        self._target = self._next_minute(now)
+
+        return (self._target - now).total_seconds()
+
+    async def _tick(self) -> None:
+        target = self._target
+
+        # Timers may fire a fraction of a millisecond before the wall clock reaches the
+        # target, and the next wait covers what's left.
+        if target is None or self._now() < target:
             return
 
-        self._loop_task.cancel()
+        if not self._leader.is_leader:
+            logger.debug("Skipping cron evaluation at %s, not the leader", target)
 
-        try:
-            await self._loop_task
-        except asyncio.CancelledError:
-            pass
+            return
 
-    async def _loop(self) -> None:
-        while True:
-            try:
-                target = self._next_minute()
+        # Guard against backward wall-clock steps (NTP, VM resume) re-entering a minute this
+        # leader already evaluated.
+        if self._last_target and target <= self._last_target:
+            return
 
-                await self._sleep_until(target)
+        self._last_target = target
 
-                if not self._leader.is_leader:
-                    logger.debug(
-                        "Skipping cron evaluation at %s, not the leader", target
-                    )
-                    continue
-
-                # Guard against backward wall-clock steps (NTP, VM resume) re-entering a
-                # minute this leader already evaluated.
-                if self._last_target and target <= self._last_target:
-                    continue
-
-                self._last_target = target
-
-                await self._evaluate(target)
-            except asyncio.CancelledError:
-                break
-            except Exception:  # noqa: S110
-                # Reported by the span's exception event
-                pass
+        await self._evaluate(target)
 
     async def _evaluate(self, target: datetime) -> None:
         cron_at = target.isoformat()
@@ -433,9 +427,3 @@ class Scheduler(Looper):
         time = time or self._now()
 
         return (time + timedelta(minutes=1)).replace(second=0, microsecond=0)
-
-    async def _sleep_until(self, target: datetime) -> None:
-        # Timers may fire a fraction of a millisecond before the wall clock reaches the
-        # target, so keep sleeping until it does.
-        while (remaining := (target - self._now()).total_seconds()) > 0:
-            await asyncio.sleep(remaining)

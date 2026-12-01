@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import asyncio
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from . import _period, telemetry
 from ._extensions import use_ext
-from ._looper import Looper, sleep_until_stopped, stop_gracefully
+from ._looper import Loop, Looper
 
 if TYPE_CHECKING:
     from ._leader import Leader
@@ -62,8 +61,7 @@ class Pruner(Looper):
         self._limit = limit
         self._query = query
 
-        self._loop_task = None
-        self._stopping = asyncio.Event()
+        self._loop = Loop("oban-pruner")
 
         self._validate(max_age=max_age, interval=interval, limit=limit)
 
@@ -83,23 +81,14 @@ class Pruner(Looper):
             raise ValueError(f"limit must be positive, got {limit}")
 
     async def start(self) -> None:
-        self._loop_task = asyncio.create_task(self._loop(), name="oban-pruner")
+        self._loop.every(self._interval, self._step)
 
     async def stop(self) -> None:
-        await stop_gracefully(self._loop_task, self._stopping)
+        await self._loop.stop()
 
-    async def _loop(self) -> None:
-        while not self._stopping.is_set():
-            try:
-                await sleep_until_stopped(self._stopping, self._interval)
-
-                if self._leader.is_leader and not self._stopping.is_set():
-                    await self._prune()
-            except asyncio.CancelledError:
-                break
-            except Exception:  # noqa: S110
-                # Reported by the span's exception event
-                pass
+    async def _step(self) -> None:
+        if self._leader.is_leader:
+            await self._prune()
 
     async def _prune(self) -> None:
         await use_ext("pruner.prune", _prune, self._query, self._max_age, self._limit)

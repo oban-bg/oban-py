@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING, Any
 
 from . import telemetry
 from ._extensions import use_ext
-from ._looper import Looper, sleep_until_stopped, stop_gracefully
+from ._looper import Loop, Looper
 
 if TYPE_CHECKING:
     from ._leader import Leader
@@ -41,8 +40,7 @@ class Lifeline(Looper):
         self._rescue_after = rescue_after
         self._query = query
 
-        self._loop_task = None
-        self._stopping = asyncio.Event()
+        self._loop = Loop("oban-lifeline")
 
         self._validate(interval=interval, rescue_after=rescue_after)
 
@@ -58,23 +56,10 @@ class Lifeline(Looper):
             raise ValueError(f"rescue_after must be positive, got {rescue_after}")
 
     async def start(self) -> None:
-        self._loop_task = asyncio.create_task(self._loop(), name="oban-lifeline")
+        self._loop.every(self._interval, self._rescue)
 
     async def stop(self) -> None:
-        await stop_gracefully(self._loop_task, self._stopping)
-
-    async def _loop(self) -> None:
-        while not self._stopping.is_set():
-            try:
-                await sleep_until_stopped(self._stopping, self._interval)
-
-                if not self._stopping.is_set():
-                    await self._rescue()
-            except asyncio.CancelledError:
-                break
-            except Exception:  # noqa: S110
-                # Reported by the span's exception event
-                pass
+        await self._loop.stop()
 
     async def _rescue(self) -> None:
         if not self._leader.is_leader:

@@ -1,4 +1,3 @@
-import asyncio
 import random
 from datetime import UTC, datetime, timedelta
 
@@ -442,48 +441,12 @@ class TestSchedulerNextMinute:
         assert cron._next_minute(time) == datetime(2026, 8, 27, tzinfo=UTC)
 
 
-class TestSchedulerSleepUntil:
-    async def test_sleeping_until_the_clock_reaches_the_target(self):
-        cron = Scheduler(leader=None, notifier=None, query=None)
-        target = cron._now() + timedelta(milliseconds=20)
-
-        await cron._sleep_until(target)
-
-        assert cron._now() >= target
-
-    async def test_resleeping_after_an_early_wake(self):
-        cron = Scheduler(leader=None, notifier=None, query=None)
-        clock = iter(
-            [
-                TARGET - timedelta(milliseconds=1),
-                TARGET - timedelta(microseconds=200),
-                TARGET + timedelta(microseconds=100),
-            ]
-        )
-
-        cron._now = lambda: next(clock)
-
-        await cron._sleep_until(TARGET)
-
-        assert next(clock, None) is None
-
-
 class TestSchedulerLoop:
     async def run_ticks(self, leader, wakes, on_wake=None, on_evaluate=None):
         """Drive the loop once per wake, waking with the clock at target plus the offset."""
         cron = Scheduler(leader=leader, notifier=None, query=None)
         clock = [TARGET - timedelta(seconds=30)]
-        wakes = iter(wakes)
         evaluated = []
-
-        async def sleep_until(target):
-            try:
-                clock[0] = target + timedelta(seconds=next(wakes))
-            except StopIteration:
-                raise asyncio.CancelledError
-
-            if on_wake:
-                on_wake(target)
 
         async def evaluate(target):
             evaluated.append(target)
@@ -492,12 +455,28 @@ class TestSchedulerLoop:
                 clock[0] = on_evaluate(target)
 
         cron._now = lambda: clock[0]
-        cron._sleep_until = sleep_until
         cron._evaluate = evaluate
 
-        await cron._loop()
+        for wake in wakes:
+            cron._until_target()
+
+            clock[0] = cron._target + timedelta(seconds=wake)
+
+            if on_wake:
+                on_wake(cron._target)
+
+            await cron._tick()
 
         return evaluated
+
+    async def test_waiting_out_the_remainder_after_an_early_wake(self):
+        evaluated = await self.run_ticks(FakeLeader(), wakes=[-0.0002])
+
+        assert evaluated == []
+
+        evaluated = await self.run_ticks(FakeLeader(), wakes=[-0.0002, 0.0001])
+
+        assert evaluated == [TARGET]
 
     async def test_evaluating_each_target_minute(self):
         evaluated = await self.run_ticks(FakeLeader(), wakes=[0.001, 0.002, 0.001])

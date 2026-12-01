@@ -38,6 +38,14 @@ class TestStagerValidation:
             Stager._validate(interval=1.0, limit=-1)
 
 
+class FakeNotifier:
+    async def listen(self, channel, callback):
+        return "token"
+
+    async def unlisten(self, token):
+        pass
+
+
 class TestStagerStop:
     async def test_stop_lets_in_flight_staging_finish(self):
         staging = asyncio.Event()
@@ -56,15 +64,16 @@ class TestStagerStop:
                 pass
 
         stager = Stager(
-            query=SlowQuery(), notifier=None, producers={"default": Producer()}
+            query=SlowQuery(),
+            notifier=FakeNotifier(),
+            producers={"default": Producer()},
         )
-        stager._loop_task = asyncio.create_task(stager._loop())
 
+        await stager.start()
         await asyncio.wait_for(staging.wait(), timeout=1.0)
         await stager.stop()
 
         assert finished.is_set()
-        assert stager._loop_task.done()
 
 
 class TestStagerFailure:
@@ -82,10 +91,10 @@ class TestStagerFailure:
         stager = Stager(
             query=FailingQuery(), notifier=None, producers={"default": Producer()}
         )
-        stager._loop_task = asyncio.create_task(stager._loop())
 
-        await asyncio.wait_for(notified.wait(), timeout=1.0)
-        await stager.stop()
+        await stager._step()
+
+        assert notified.is_set()
 
 
 class TestStaging:

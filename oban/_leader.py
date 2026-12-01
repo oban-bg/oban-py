@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import asyncio
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
 from . import telemetry
-from ._looper import Looper, sleep_until_stopped, stop_gracefully
+from ._looper import Loop, Looper
 
 if TYPE_CHECKING:
     from ._notifier import Notifier
@@ -52,11 +52,8 @@ class Leader(Looper):
         self._query = query
 
         self._is_leader = False
-        self._election_lock = asyncio.Lock()
         self._listen_token = None
-        self._loop_task = None
-        self._started = asyncio.Event()
-        self._stopping = asyncio.Event()
+        self._loop = Loop("oban-leader")
 
         self._validate(interval=interval)
 
@@ -73,21 +70,23 @@ class Leader(Looper):
 
     async def start(self) -> None:
         if not self._enabled:
-            self._started.set()
             return
 
         self._listen_token = await self._notifier.listen(
             "leader", self._on_notification
         )
-        self._loop_task = asyncio.create_task(self._loop(), name="oban-leader")
 
-        await self._started.wait()
+        # The first election finishes before start returns, so leadership is known once started
+        with suppress(Exception):
+            await self._election()
+
+        self._loop.every(self._election_interval, self._election)
 
     async def stop(self) -> None:
         if self._listen_token:
             await self._notifier.unlisten(self._listen_token)
 
-        await stop_gracefully(self._loop_task, self._stopping)
+        await self._loop.stop()
 
         if self._is_leader:
             payload = {"action": "resign", "node": self._node, "name": self._name}
@@ -95,43 +94,28 @@ class Leader(Looper):
             await self._query.resign_leader(self._lease, self._node)
             await self._notifier.notify("leader", payload)
 
-    async def _loop(self) -> None:
-        while not self._stopping.is_set():
-            try:
-                await self._election()
-            except asyncio.CancelledError:
-                break
-            except Exception:  # noqa: S110
-                # Reported by the span's exception event
-                pass
-            finally:
-                if not self._started.is_set():
-                    self._started.set()
-
-            # Sleep for half interval if leader (to boost their refresh interval and allow them to
-            # retain leadership), full interval otherwise
-            sleep_duration = self._interval / 2 if self._is_leader else self._interval
-
-            await sleep_until_stopped(self._stopping, sleep_duration)
+    def _election_interval(self) -> float:
+        # The leader refreshes twice per interval so its lease never lapses between elections
+        return self._interval / 2 if self._is_leader else self._interval
 
     async def _election(self) -> None:
-        async with self._election_lock:
-            meta = {"leader": self._is_leader}
+        meta = {"leader": self._is_leader}
 
-            with telemetry.span("oban.leader.election", meta) as collector:
-                try:
-                    self._is_leader = await self._query.attempt_leadership(
-                        self._lease, self._node, int(self._interval)
-                    )
-                except Exception:
-                    # Without a result there's no way to know whether the lease is still held,
-                    # so give it up. A held lease is reclaimed by the next election because
-                    # the query renews the node's own row.
-                    self._is_leader = False
+        with telemetry.span("oban.leader.election", meta) as collector:
+            try:
+                self._is_leader = await self._query.attempt_leadership(
+                    self._lease, self._node, int(self._interval)
+                )
+            except Exception:
+                # Without a result there's no way to know whether the lease is still held,
+                # so give it up. A held lease is reclaimed by the next election because
+                # the query renews the node's own row.
+                self._is_leader = False
 
-                    raise
-                finally:
-                    collector.add({"leader": self._is_leader})
+                raise
+            finally:
+                collector.add({"leader": self._is_leader})
 
     async def _on_notification(self, _channel: str, _payload: dict) -> None:
-        await self._election()
+        # Elections run one at a time, whether from the interval or a resignation notice
+        self._loop.wake()

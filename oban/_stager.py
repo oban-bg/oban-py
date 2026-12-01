@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import TYPE_CHECKING, Any
 
 from . import telemetry
 from ._extensions import use_ext
-from ._looper import Looper, sleep_until_stopped, stop_gracefully
+from ._looper import Loop, Looper
 
 logger = logging.getLogger(__name__)
 
@@ -59,9 +58,8 @@ class Stager(Looper):
         self._interval = interval
         self._limit = limit
 
-        self._loop_task = None
         self._listen_token = None
-        self._stopping = asyncio.Event()
+        self._loop = Loop("oban-stager")
 
         self._validate(interval=interval, limit=limit)
 
@@ -81,27 +79,26 @@ class Stager(Looper):
         self._listen_token = await self._notifier.listen(
             "insert", self._on_notification
         )
-        self._loop_task = asyncio.create_task(self._loop(), name="oban-stager")
+
+        self._loop.every(self._interval, self._step)
+
+        # Jobs that are already due are staged at once, rather than after the first interval
+        self._loop.wake()
 
     async def stop(self) -> None:
         if self._listen_token:
             await self._notifier.unlisten(self._listen_token)
 
-        await stop_gracefully(self._loop_task, self._stopping)
+        await self._loop.stop()
 
-    async def _loop(self) -> None:
-        while not self._stopping.is_set():
-            try:
-                await self._stage()
-            except asyncio.CancelledError:
-                break
-            except Exception:
-                # Reported by the span's exception event, and producers fetch on their own
-                # instead
-                for producer in self._producers.values():
-                    producer.notify()
-
-            await sleep_until_stopped(self._stopping, self._interval)
+    async def _step(self) -> None:
+        try:
+            await self._stage()
+        except Exception:
+            # Reported by the span's exception event, and producers fetch on their own
+            # instead
+            for producer in self._producers.values():
+                producer.notify()
 
     async def _on_notification(self, channel: str, payload: dict) -> None:
         queue = payload["queue"]

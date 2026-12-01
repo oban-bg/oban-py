@@ -1,4 +1,3 @@
-import asyncio
 import logging
 
 import pytest
@@ -38,34 +37,18 @@ class TestLeaderValidation:
 class FakeQuery:
     def __init__(self):
         self.failing = False
-        self.in_flight = 0
-        self.max_in_flight = 0
 
     async def attempt_leadership(self, name, node, ttl):
-        self.in_flight += 1
-        self.max_in_flight = max(self.max_in_flight, self.in_flight)
+        if self.failing:
+            raise RuntimeError("connection lost")
 
-        try:
-            await asyncio.sleep(0.01)
-
-            if self.failing:
-                raise RuntimeError("connection lost")
-
-            return True
-        finally:
-            self.in_flight -= 1
+        return True
 
 
 class TestElection:
     @pytest.fixture
     def leader(self):
         return Leader(node="web.1", notifier=None, query=FakeQuery())
-
-    async def test_concurrent_elections_run_serially(self, leader):
-        await asyncio.gather(leader._election(), leader._election())
-
-        assert leader.is_leader
-        assert leader._query.max_in_flight == 1
 
     async def test_conceding_leadership_when_election_fails(self, leader):
         await leader._election()
@@ -88,13 +71,8 @@ class TestElection:
     async def test_logging_a_failed_election_once(self, leader, caplog):
         leader._query.failing = True
 
-        loop = asyncio.create_task(leader._loop())
-
-        await leader._started.wait()
-
-        leader._stopping.set()
-
-        await loop
+        with pytest.raises(RuntimeError):
+            await leader._election()
 
         [record] = [rec for rec in caplog.records if rec.levelno >= logging.ERROR]
 

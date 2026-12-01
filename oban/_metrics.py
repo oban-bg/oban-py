@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import math
 import time
 from collections import defaultdict
@@ -8,7 +7,7 @@ from threading import Lock
 from typing import TYPE_CHECKING, Any
 
 from . import telemetry
-from ._looper import Looper
+from ._looper import Loop, Looper
 from ._scheduler import ScheduledEntry, cron_hash, scheduled_entries
 from .job import JobState
 from .worker import worker_name
@@ -110,7 +109,7 @@ class Metrics(Looper):
         self._cronitor_counter = 0
         self._previous_counts = {}
         self._handler_id = f"oban-metrics-{name}"
-        self._loop_task = None
+        self._loop = Loop("oban-metrics")
 
         _validate(interval=interval)
 
@@ -121,32 +120,12 @@ class Metrics(Looper):
             self._handle_job_event,
         )
 
-        self._loop_task = asyncio.create_task(self._loop(), name="oban-metrics")
+        self._loop.every(self._interval, self.broadcast)
 
     async def stop(self) -> None:
         telemetry.detach(self._handler_id)
 
-        if not self._loop_task:
-            return
-
-        self._loop_task.cancel()
-
-        try:
-            await self._loop_task
-        except asyncio.CancelledError:
-            pass
-
-    async def _loop(self) -> None:
-        while True:
-            try:
-                await asyncio.sleep(self._interval)
-
-                await self.broadcast()
-            except asyncio.CancelledError:
-                break
-            except Exception:  # noqa: S110
-                # Reported by the span's exception event
-                pass
+        await self._loop.stop()
 
     async def broadcast(self) -> None:
         with telemetry.span("oban.metrics.broadcast", {}):
