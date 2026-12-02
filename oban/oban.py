@@ -188,7 +188,6 @@ class Oban:
             build_scheduler,
             scheduler,
             leader=self._leader,
-            notifier=self._notifier,
             query=self._query,
         )
 

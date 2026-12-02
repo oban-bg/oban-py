@@ -255,16 +255,8 @@ class TestSchedulerEvaluate:
         return MockQuery()
 
     @pytest.fixture
-    def mock_notifier(self):
-        class MockNotifier:
-            async def notify(self, channel, payload):
-                pass
-
-        return MockNotifier()
-
-    @pytest.fixture
-    def scheduler(self, mock_query, mock_notifier):
-        return Scheduler(leader=None, notifier=mock_notifier, query=mock_query)
+    def scheduler(self, mock_query):
+        return Scheduler(leader=None, query=mock_query)
 
     async def test_enqueues_jobs_for_matching_expressions(self, scheduler, mock_query):
         @worker(queue="minute", cron="* * * * *")
@@ -323,10 +315,9 @@ class TestSchedulerEvaluate:
         assert job.meta["cron_tz"] == "UTC"
         assert job.meta["source"] == "default"
 
-    async def test_uses_configured_timezone(self, mock_query, mock_notifier):
+    async def test_uses_configured_timezone(self, mock_query):
         scheduler = Scheduler(
             leader=None,
-            notifier=mock_notifier,
             query=mock_query,
             timezone="America/Chicago",
         )
@@ -347,10 +338,9 @@ class TestSchedulerEvaluate:
         assert len(mock_query.enqueued_jobs) == 1
         assert mock_query.enqueued_jobs[0].queue == "chi"
 
-    async def test_per_job_timezone_override(self, mock_query, mock_notifier):
+    async def test_per_job_timezone_override(self, mock_query):
         scheduler = Scheduler(
             leader=None,
-            notifier=mock_notifier,
             query=mock_query,
             timezone="America/Los_Angeles",
         )
@@ -374,7 +364,7 @@ class TestSchedulerEvaluate:
 class TestSchedulerNextMinute:
     @pytest.fixture
     def cron(self):
-        return Scheduler(leader=None, notifier=None, query=None)
+        return Scheduler(leader=None, query=None)
 
     def test_truncates_to_the_following_minute(self, cron):
         time = TARGET.replace(second=15, microsecond=250000)
@@ -392,7 +382,7 @@ class TestSchedulerNextMinute:
 
 class TestSchedulerSleepUntil:
     async def test_sleeping_until_the_clock_reaches_the_target(self):
-        cron = Scheduler(leader=None, notifier=None, query=None)
+        cron = Scheduler(leader=None, query=None)
         target = cron._now() + timedelta(milliseconds=20)
 
         await cron._sleep_until(target)
@@ -400,7 +390,7 @@ class TestSchedulerSleepUntil:
         assert cron._now() >= target
 
     async def test_resleeping_after_an_early_wake(self):
-        cron = Scheduler(leader=None, notifier=None, query=None)
+        cron = Scheduler(leader=None, query=None)
         clock = iter(
             [
                 TARGET - timedelta(milliseconds=1),
@@ -419,7 +409,7 @@ class TestSchedulerSleepUntil:
 class TestSchedulerLoop:
     async def run_ticks(self, leader, wakes, on_wake=None, on_evaluate=None):
         """Drive the loop once per wake, waking with the clock at target plus the offset."""
-        cron = Scheduler(leader=leader, notifier=None, query=None)
+        cron = Scheduler(leader=leader, query=None)
         clock = [TARGET - timedelta(seconds=30)]
         wakes = iter(wakes)
         evaluated = []

@@ -19,7 +19,6 @@ logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ._leader import Leader
-    from ._notifier import Notifier
     from ._query import Query
     from .job import Job
 
@@ -134,14 +133,12 @@ def register_scheduled(cron: str | dict, worker_cls: type) -> None:
     _scheduled_entries.append(entry)
 
 
-def build_scheduler(
-    config: dict[str, Any], *, leader: Leader, notifier: Notifier, query: Query
-) -> Looper:
+def build_scheduler(config: dict[str, Any], *, leader: Leader, query: Query) -> Looper:
     """Build the scheduler described by an Oban ``scheduler`` config.
 
     The default for the ``scheduler.build`` extension.
     """
-    return Scheduler(leader=leader, notifier=notifier, query=query, **config)
+    return Scheduler(leader=leader, query=query, **config)
 
 
 @dataclass(slots=True, frozen=True)
@@ -316,12 +313,10 @@ class Scheduler(Looper):
         self,
         *,
         leader: Leader,
-        notifier: Notifier,
         query: Query,
         timezone: str = "UTC",
     ) -> None:
         self._leader = leader
-        self._notifier = notifier
         self._query = query
         self._timezone = ZoneInfo(timezone)
 
@@ -383,12 +378,7 @@ class Scheduler(Looper):
             collector.add({"count": len(jobs)})
 
             if jobs:
-                result = await self._query.insert_jobs(jobs)
-                queues = {job.queue for job in result}
-
-                await self._notifier.notify(
-                    "insert", [{"queue": queue} for queue in queues]
-                )
+                await self._query.insert_jobs(jobs)
 
     def _is_now(self, entry: ScheduledEntry, target: datetime) -> bool:
         local = target.astimezone(entry.timezone or self._timezone)
