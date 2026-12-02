@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from oban import Cancel, Record, Snooze, _producer, telemetry, worker
 from oban._extensions import _extensions
-from oban._recorded import decode_recorded
 from oban.oban import _instances
 
 from .helpers import with_backoff
@@ -264,7 +263,8 @@ class TestIntegration:
 
             assert job.meta["recorded"]
             assert job.meta["keep"]
-            assert decode_recorded(job.meta["return"]) == {"count": 42}
+            assert job.meta["size"] == len(job.meta["return"])
+            assert job.recorded() == {"count": 42}
 
     @pytest.mark.oban(queues={"default": 2})
     async def test_errored_jobs_are_retryable_with_backoff(self, oban_instance):

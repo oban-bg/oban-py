@@ -127,6 +127,15 @@ class TestRecord:
             "nested": {"a": 1}
         }
 
+    def test_recorded_reads_the_value_from_meta(self):
+        encoded = Record({"key": "value"}).encoded
+
+        job = Job(worker="Worker", meta={"recorded": True, "return": encoded})
+
+        assert job.recorded() == {"key": "value"}
+        assert Job(worker="Worker").recorded() is None
+        assert Job(worker="Worker", meta={"return": encoded}).recorded() is None
+
     def test_record_raises_on_exceeding_limit(self):
         large_value = "x" * 100
 

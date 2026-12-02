@@ -4,7 +4,6 @@ import os
 from oban import Cancel, Oban, Record, worker
 from oban._config import Config
 from oban._dispatcher import Dispatcher
-from oban._recorded import decode_recorded
 from oban.testing import reset_oban
 
 from .helpers import with_backoff
@@ -73,7 +72,7 @@ class TestMultiProcess:
 
                 for job in jobs:
                     job = await oban.get_job(job.id)
-                    result = decode_recorded(job.meta["return"])
+                    result = job.recorded()
 
                     assert result["id"] == job.id
                     assert result["pid"] != os.getpid()
@@ -109,7 +108,7 @@ class TestMultiProcess:
 
             fetched = await oban.get_job(job.id)
 
-            assert decode_recorded(fetched.meta["return"]) == {"hello": "world"}
+            assert fetched.recorded() == {"hello": "world"}
 
     async def test_recovering_from_a_crashed_worker_process(self, oban_instance):
         dispatcher = Dispatcher(num_processes=2)

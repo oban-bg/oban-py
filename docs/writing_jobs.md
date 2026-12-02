@@ -182,8 +182,18 @@ class AnalysisWorker:
         )
 ```
 
-Recorded values are stored in the job's `meta` field and can be retrieved later. The default size
-limit is a _very large_ 64MB, but you can customize it for safety:
+Recorded values are stored in the job's `meta` field, along with their encoded size. Read the
+value back with `recorded()` once the job completes:
+
+```python
+job = await oban.get_job(job.id)
+
+job.recorded()  # {"score": 0.98, "metrics": {...}, "computed_at": "..."}
+```
+
+A job that hasn't recorded anything returns `None`.
+
+The default size limit is a _very large_ 64MB, but you can customize it for safety:
 
 ```python
 return Record(large_result, limit=1_000_000)  # 1MB limit

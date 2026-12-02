@@ -178,7 +178,7 @@ class Executor:
                 self.action = AckAction(
                     job=self.job,
                     state="completed",
-                    meta={"recorded": True, "return": encoded},
+                    meta={"recorded": True, "return": encoded, "size": len(encoded)},
                 )
 
             case _:

@@ -15,7 +15,7 @@ from typing import Any, TypeVar
 import orjson
 
 from ._extensions import use_ext
-from ._recorded import encode_recorded
+from ._recorded import decode_recorded, encode_recorded
 from ._unique import UniqueOptions, normalize_unique
 
 
@@ -368,6 +368,32 @@ class Job:
             return False
 
         return self._cancellation.is_set()
+
+    def recorded(self) -> Any:
+        """Read the value this job stored by returning `Record`.
+
+        The value is read from the job's meta as it was when the job was loaded, so fetch the
+        job again after it completes. Values recorded by workers in other languages are read
+        the same way.
+
+        Returns:
+            The recorded value, or None when the job hasn't recorded anything, which includes
+            a job that hasn't completed
+
+        Raises:
+            ValueError: If the stored value can't be decoded
+
+        Example:
+            >>> job = await oban.get_job(job.id)
+            >>> job.recorded()
+            {'score': 0.98}
+        """
+        encoded = self.meta.get("return")
+
+        if self.meta.get("recorded") is not True or not isinstance(encoded, str):
+            return None
+
+        return decode_recorded(encoded)
 
     def _normalize_tags(self) -> None:
         self.tags = sorted(
