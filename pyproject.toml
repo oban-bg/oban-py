@@ -59,7 +59,7 @@ dev = [
     "pytest-xdist>=3.8.0",
     "ruff>=0.17.1",
     "sqlalchemy[asyncio]>=2.0.0",
-    "ty>=0.0.88",
+    "ty>=1.0.0",
 ]
 docs = [
   "sphinx>=9.1.0",
