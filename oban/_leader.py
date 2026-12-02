@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
 from . import telemetry
@@ -76,11 +75,10 @@ class Leader(Looper):
             "leader", self._on_notification
         )
 
-        # The first election finishes before start returns, so leadership is known once started
-        with suppress(Exception):
-            await self._election()
-
         self._loop.every(self._election_interval, self._election)
+
+        # The first election runs in the loop rather than holding up startup
+        self._loop.wake()
 
     async def stop(self) -> None:
         if self._listen_token:

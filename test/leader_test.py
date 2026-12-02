@@ -18,6 +18,10 @@ async def take_over(oban, expires_in):
         )
 
 
+async def elected(*instances):
+    await with_backoff(lambda: any(oban.is_leader for oban in instances))
+
+
 class TestLeaderValidation:
     def test_valid_config_passes(self):
         Leader._validate(interval=30.0)
@@ -84,7 +88,7 @@ class TestLeadership:
     @pytest.mark.oban(leadership=True)
     async def test_single_instance_becomes_leader(self, oban_instance):
         async with oban_instance() as oban:
-            assert oban.is_leader
+            await elected(oban)
 
     @pytest.mark.oban(leadership=False)
     async def test_instance_with_leadership_disabled(self, oban_instance):
@@ -105,6 +109,10 @@ class TestLeadership:
         await oban_2.start()
 
         try:
+            await elected(oban_1, oban_2)
+            await oban_1._leader._election()
+            await oban_2._leader._election()
+
             leaders = [oban_1.is_leader, oban_2.is_leader]
 
             assert list(filter(None, leaders)) == [True]
@@ -115,7 +123,7 @@ class TestLeadership:
     @pytest.mark.oban(leadership=True)
     async def test_retaining_leadership_while_lease_is_held(self, oban_instance):
         async with oban_instance() as oban:
-            assert oban.is_leader
+            await elected(oban)
 
             await oban._leader._election()
 
@@ -124,6 +132,8 @@ class TestLeadership:
     @pytest.mark.oban(leadership=True)
     async def test_lease_lasts_for_the_election_interval(self, oban_instance):
         async with oban_instance() as oban:
+            await elected(oban)
+
             async with oban._connection() as conn:
                 result = await conn.execute(
                     "SELECT extract(epoch FROM expires_at - elected_at) FROM oban_leaders"
@@ -135,7 +145,7 @@ class TestLeadership:
     @pytest.mark.oban(leadership=True)
     async def test_conceding_leadership_after_takeover(self, oban_instance):
         async with oban_instance() as oban:
-            assert oban.is_leader
+            await elected(oban)
 
             await take_over(oban, expires_in="30 seconds")
             await oban._leader._election()
@@ -145,7 +155,7 @@ class TestLeadership:
     @pytest.mark.oban(leadership=True)
     async def test_assuming_leadership_after_lease_expires(self, oban_instance):
         async with oban_instance() as oban:
-            assert oban.is_leader
+            await elected(oban)
 
             await take_over(oban, expires_in="-1 seconds")
             await oban._leader._election()
@@ -159,14 +169,13 @@ class TestLeadership:
 
         try:
             await oban_1.start()
+            await elected(oban_1)
 
-            assert oban_1.is_leader
             assert not oban_2.is_leader
 
             await oban_1.stop()
             await oban_2.start()
-
-            assert oban_2.is_leader
+            await elected(oban_2)
         finally:
             await oban_2.stop()
 
@@ -178,6 +187,7 @@ class TestLeadership:
         try:
             await oban_1.start()
             await oban_2.start()
+            await elected(oban_1, oban_2)
 
             assert oban_1.is_leader != oban_2.is_leader
 
