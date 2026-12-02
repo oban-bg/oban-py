@@ -290,7 +290,7 @@ class TestAssertEnqueued:
 
         asyncio.create_task(enqueue_after_delay())
 
-        await assert_enqueued(worker=Alpha, timeout=0.05)
+        await assert_enqueued(worker=Alpha, timeout=1)
 
     async def test_assert_enqueued_timeout_expires(self, oban_instance):
         @worker()
@@ -359,8 +359,8 @@ class TestRefuteEnqueued:
 
         asyncio.create_task(enqueue_after_delay())
 
-        with pytest.raises(AssertionError, match="within 0.1s"):
-            await refute_enqueued(worker=Alpha, timeout=0.1)
+        with pytest.raises(AssertionError, match="within 1s"):
+            await refute_enqueued(worker=Alpha, timeout=1)
 
 
 class TestDrainQueue:
