@@ -166,6 +166,7 @@ class TestUnique:
         for unique in [
             "yes",
             {"special": "value"},
+            {"fields": []},
             {"fields": ["bogus"]},
             {"group": "random"},
             {"keys": "id"},

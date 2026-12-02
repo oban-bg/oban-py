@@ -93,6 +93,9 @@ def _validate_unique(unique: dict[str, Any]) -> None:
     if not isinstance(fields, list):
         raise TypeError(f"unique fields must be a list, got {fields!r}")
 
+    if not fields:
+        raise ValueError("unique fields must include at least one field")
+
     if invalid := set(fields) - UNIQUE_FIELDS:
         raise ValueError(f"unique has invalid fields: {sorted(invalid)}")
 
