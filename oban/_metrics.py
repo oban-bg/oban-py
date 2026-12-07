@@ -28,7 +28,10 @@ GAMMA = (1 + ERROR) / (1 - ERROR)
 INV_LOG_GAMMA = 1.0 / math.log(GAMMA)
 
 
-def _validate(*, interval: float) -> None:
+def _validate(*, cronitor_interval: float, interval: float) -> None:
+    if cronitor_interval <= 0:
+        raise ValueError("cronitor_interval must be positive")
+
     if interval <= 0:
         raise ValueError("interval must be positive")
 
@@ -119,7 +122,7 @@ class Metrics(Looper):
         self._handler_id = f"oban-metrics-{name}"
         self._loop_task = None
 
-        _validate(interval=interval)
+        _validate(cronitor_interval=cronitor_interval, interval=interval)
 
     async def start(self) -> None:
         telemetry.attach(
@@ -157,13 +160,23 @@ class Metrics(Looper):
     async def broadcast(self) -> None:
         with telemetry.span("oban.metrics.broadcast", {}):
             await self._gather_counts()
-            await self._broadcast_checks()
+
+            gossip_error = None
+
+            try:
+                await self._broadcast_checks()
+            except Exception as error:
+                gossip_error = error
+
             await self._broadcast_metrics()
 
             self._cronitor_counter += 1
             if self._cronitor_counter >= self._cronitor_interval / self._interval:
                 await self._broadcast_crontab()
                 self._cronitor_counter = 0
+
+            if gossip_error:
+                raise gossip_error
 
     def _handle_job_event(self, _name: str, meta: dict[str, Any]) -> None:
         if meta.get("name") != self._name:
@@ -227,12 +240,11 @@ class Metrics(Looper):
         self._counts = all_counts
 
     async def _broadcast_checks(self) -> None:
-        checks = [
-            self._check_to_dict(prod.check()) for prod in self._producers.values()
-        ]
+        checks = [prod.check() for prod in self._producers.values()]
+        started = [self._check_to_dict(check) for check in checks if check.started_at]
 
-        if checks:
-            await self._notifier.notify("gossip", {"checks": checks})
+        if started:
+            await self._notifier.notify("gossip", {"checks": started})
 
     async def _broadcast_metrics(self) -> None:
         with self._buffer_lock:
