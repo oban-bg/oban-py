@@ -111,7 +111,7 @@ class Metrics(Looper):
         self._buffer = {}
         self._buffer_lock = Lock()
         self._counts = []
-        self._cronitor_counter = 0
+        self._cronitor_sent_at = time.monotonic()
         self._previous_counts = {}
         self._handler_id = f"oban-metrics-{name}"
         self._loop = Loop("oban-metrics")
@@ -138,10 +138,9 @@ class Metrics(Looper):
             await self._broadcast_checks()
             await self._broadcast_metrics()
 
-            self._cronitor_counter += 1
-            if self._cronitor_counter >= self._cronitor_interval / self._interval:
+            if time.monotonic() - self._cronitor_sent_at >= self._cronitor_interval:
                 await self._broadcast_crontab()
-                self._cronitor_counter = 0
+                self._cronitor_sent_at = time.monotonic()
 
     def _handle_job_event(self, _name: str, meta: dict[str, Any]) -> None:
         if meta.get("name") != self._name:
