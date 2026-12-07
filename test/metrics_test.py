@@ -3,7 +3,14 @@ import asyncio
 import pytest
 
 from oban import worker
-from oban._metrics import Metrics, _build_gauge, _build_sketch, _compute_bin
+from oban._metrics import (
+    Metrics,
+    _add_to_gauge,
+    _add_to_sketch,
+    _build_gauge,
+    _build_sketch,
+    _compute_bin,
+)
 from oban._scheduler import clear_scheduled, register_scheduled
 
 from .helpers import with_backoff
@@ -129,29 +136,35 @@ class TestMetricsBroadcast:
 
 
 class TestGaugeAndSketch:
-    def test_build_gauge_sums_values(self):
-        gauge = _build_gauge([1, 2, 3, 4, 5])
+    def test_gauge_sums_values(self):
+        gauge = _build_gauge()
+
+        for value in [1, 2, 3, 4, 5]:
+            _add_to_gauge(gauge, value)
 
         assert gauge == {"data": [15]}
 
-    def test_build_gauge_single_value(self):
-        gauge = _build_gauge([42])
+    def test_gauge_starts_from_a_value(self):
+        assert _build_gauge(42) == {"data": [42]}
 
-        assert gauge == {"data": [42]}
+    def test_sketch_counts_values_by_bin(self):
+        sketch = _build_sketch()
 
-    def test_build_sketch_creates_bins(self):
-        sketch = _build_sketch([100, 200, 300])
+        for value in [100, 100, 300]:
+            _add_to_sketch(sketch, value)
 
-        assert "data" in sketch
-        assert "size" in sketch
-        assert sketch["size"] == 3
-        assert isinstance(sketch["data"], dict)
-        assert len(sketch["data"]) > 0
+        assert sketch == {
+            "data": {_compute_bin(100): 2, _compute_bin(300): 1},
+            "size": 3,
+        }
 
-    def test_build_sketch_clamps_negative_values(self):
-        sketch = _build_sketch([-100, -200])
+    def test_sketch_clamps_negative_values(self):
+        sketch = _build_sketch()
 
-        assert sketch["size"] == 2
+        _add_to_sketch(sketch, -100)
+        _add_to_sketch(sketch, 0)
+
+        assert sketch == {"data": {_compute_bin(100): 1, _compute_bin(1): 1}, "size": 2}
 
     def test_compute_bin_is_deterministic(self):
         bin1 = _compute_bin(1000)
