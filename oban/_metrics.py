@@ -161,6 +161,9 @@ class Metrics(Looper):
                 self._cronitor_counter = 0
 
     def _handle_job_event(self, _name: str, meta: dict[str, Any]) -> None:
+        if meta.get("name") != self._name:
+            return
+
         job = meta["job"]
         state = meta["state"]
         queue = job.queue

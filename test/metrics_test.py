@@ -218,6 +218,21 @@ class TestJobMetricsBroadcast:
             assert "size" in exec_time["value"]
             assert exec_time["value"]["size"] == 1
 
+    def test_ignores_job_events_from_other_instances(self):
+        metrics = build_metrics()
+        meta = {
+            "duration": 1,
+            "job": MetricsTestWorker.new({}),
+            "queue_time": 1,
+            "state": "completed",
+        }
+
+        metrics._handle_job_event("oban.job.stop", {**meta, "name": "Other"})
+        assert not metrics._buffer
+
+        metrics._handle_job_event("oban.job.stop", {**meta, "name": "Oban"})
+        assert metrics._buffer
+
     @pytest.mark.oban(metrics={"interval": 60}, leadership=False)
     async def test_no_metrics_broadcast_when_buffer_empty(self, oban_instance):
         received = asyncio.Queue()
