@@ -4,7 +4,6 @@ import asyncio
 import logging
 import math
 import time
-from collections import defaultdict
 from threading import Lock
 from typing import TYPE_CHECKING, Any
 
@@ -34,22 +33,28 @@ def _validate(*, interval: float) -> None:
         raise ValueError("interval must be positive")
 
 
-def _build_gauge(values: list[int]) -> dict[str, Any]:
-    return {"data": [sum(values)]}
+def _build_gauge(value: int = 0) -> dict[str, Any]:
+    return {"data": [value]}
+
+
+def _add_to_gauge(gauge: dict[str, Any], value: int) -> None:
+    gauge["data"][0] += value
 
 
 def _compute_bin(value: int) -> int:
     return math.ceil(math.log(value) * INV_LOG_GAMMA)
 
 
-def _build_sketch(values: list[int]) -> dict[str, Any]:
-    bins = defaultdict(int)
+def _build_sketch() -> dict[str, Any]:
+    return {"data": {}, "size": 0}
 
-    for value in values:
-        clamped = max(1, abs(value))
-        bins[_compute_bin(clamped)] += 1
 
-    return {"data": dict(bins.items()), "size": len(values)}
+def _add_to_sketch(sketch: dict[str, Any], value: int) -> None:
+    bins = sketch["data"]
+    index = _compute_bin(max(1, abs(value)))
+
+    bins[index] = bins.get(index, 0) + 1
+    sketch["size"] += 1
 
 
 ALL_STATES = list(JobState)
@@ -106,7 +111,7 @@ class Metrics(Looper):
         self._estimate_limit = estimate_limit
         self._interval = interval
 
-        self._buffer = defaultdict(list)
+        self._buffer = {}
         self._buffer_lock = Lock()
         self._counts = []
         self._cronitor_counter = 0
@@ -172,10 +177,24 @@ class Metrics(Looper):
         exec_time = meta["duration"]
         wait_time = meta["queue_time"]
 
+        # Values fold into their series as they're recorded, so memory is bounded by the number
+        # of series rather than the number of jobs between broadcasts
         with self._buffer_lock:
-            self._buffer[("exec_time", state, queue, worker)].append(exec_time)
-            self._buffer[("wait_time", state, queue, worker)].append(wait_time)
-            self._buffer[("exec_count", state, queue, worker)].append(1)
+            buffer = self._buffer
+
+            exec_sketch = buffer.setdefault(
+                ("exec_time", state, queue, worker), _build_sketch()
+            )
+            wait_sketch = buffer.setdefault(
+                ("wait_time", state, queue, worker), _build_sketch()
+            )
+            count_gauge = buffer.setdefault(
+                ("exec_count", state, queue, worker), _build_gauge()
+            )
+
+            _add_to_sketch(exec_sketch, exec_time)
+            _add_to_sketch(wait_sketch, wait_time)
+            _add_to_gauge(count_gauge, 1)
 
     async def _gather_counts(self) -> None:
         if not self._counts_enabled or not self._leader.is_leader:
@@ -220,7 +239,7 @@ class Metrics(Looper):
             buffer = self._buffer
             counts = self._counts
 
-            self._buffer = defaultdict(list)
+            self._buffer = {}
             self._counts = []
 
         if not buffer and not counts:
@@ -228,12 +247,7 @@ class Metrics(Looper):
 
         metrics = []
 
-        for (series, state, queue, worker), values in buffer.items():
-            if series == "exec_count":
-                value = _build_gauge(values)
-            else:
-                value = _build_sketch(values)
-
+        for (series, state, queue, worker), value in buffer.items():
             metrics.append(
                 {
                     "series": series,
@@ -250,7 +264,7 @@ class Metrics(Looper):
                     "series": "full_count",
                     "state": state,
                     "queue": queue,
-                    "value": _build_gauge([count]),
+                    "value": _build_gauge(count),
                 }
             )
 
