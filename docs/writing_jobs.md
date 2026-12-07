@@ -277,9 +277,9 @@ with higher `max_attempts`. This table shows the base delay between attempts and
 |       6 |     1m 19s |     3m 36s |
 |       7 |     2m 23s |     5m 59s |
 |       8 |     4m 31s |    10m 30s |
-|      10 |     17m 7s |    44m 44s |
-|      15 |      9h 6m |    18h 18m |
-|      20 |     12d 3h |     24d 8h |
+|      10 |    17m 19s |    36m 36s |
+|      15 |      9h 6m |    18h 16m |
+|      20 |     12d 3h |     24d 7h |
 
 Jitter is applied to all backoff, which spreads out retries to avoid thundering herd problems when
 many jobs fail simultaneously
