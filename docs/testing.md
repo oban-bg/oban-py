@@ -151,6 +151,13 @@ async def test_enqueued_args_have_email_key():
     await assert_enqueued(queue="default", args={"email": "foo@example.com"})
 ```
 
+Meta matches partially as well, so there's no need to account for keys that Oban or other code
+adds:
+
+```python
+await assert_enqueued(worker=ActivationWorker, meta={"account_id": account.id})
+```
+
 Use `scheduled_in` to match jobs scheduled relative to now, within a second, rather than computing
 an exact `scheduled_at`:
 

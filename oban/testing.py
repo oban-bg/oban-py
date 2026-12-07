@@ -100,7 +100,7 @@ async def all_enqueued(*, oban: str | Oban = "Oban", **filters) -> list[Job]:
     Args:
         oban: Oban instance name (default: "oban") or Oban instance
         **filters: Job fields to match (e.g., worker=EmailWorker, args={"to": "..."},
-                   queue="mailers", priority=5). Args supports partial matching, and
+                   queue="mailers", priority=5). Args and meta match partially, and
                    scheduled_in matches jobs scheduled that far from now, within a second.
 
     Returns:
@@ -135,8 +135,8 @@ async def all_enqueued(*, oban: str | Oban = "Oban", **filters) -> list[Job]:
 
 def _match_filters(job: Job, filters: dict) -> bool:
     for key, value in filters.items():
-        if key == "args":
-            if not _args_match(value, job.args):
+        if key in ("args", "meta"):
+            if not _partial_match(value, getattr(job, key)):
                 return False
         elif key == "scheduled_in":
             if not _scheduled_in_match(value, job.scheduled_at):
@@ -156,7 +156,7 @@ def _scheduled_in_match(expected: timedelta | float, actual: datetime | None) ->
     return abs(drift.total_seconds()) <= SCHEDULED_IN_DELTA
 
 
-def _args_match(expected: dict, actual: dict) -> bool:
+def _partial_match(expected: dict, actual: dict) -> bool:
     for key, value in expected.items():
         if key not in actual or actual[key] != value:
             return False
@@ -175,7 +175,7 @@ async def assert_enqueued(*, oban: str | Oban = "Oban", timeout: float = 0, **fi
         oban: Oban instance name (default: "oban") or Oban instance
         timeout: Maximum time to wait for a matching job (in seconds). Default: 0 (no wait)
         **filters: Job fields to match (e.g., worker=EmailWorker, args={"to": "..."},
-                   queue="mailers", priority=5). Args supports partial matching, and
+                   queue="mailers", priority=5). Args and meta match partially, and
                    scheduled_in matches jobs scheduled that far from now, within a second.
 
     Raises:
@@ -235,7 +235,7 @@ async def refute_enqueued(*, oban: str | Oban = "Oban", timeout: float = 0, **fi
         oban: Oban instance name (default: "oban") or Oban instance
         timeout: Time to monitor for matching jobs (in seconds). Default: 0 (check once)
         **filters: Job fields to match (e.g., worker=EmailWorker, args={"to": "..."},
-                   queue="mailers", priority=5). Args supports partial matching, and
+                   queue="mailers", priority=5). Args and meta match partially, and
                    scheduled_in matches jobs scheduled that far from now, within a second.
 
     Raises:

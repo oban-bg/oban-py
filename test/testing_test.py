@@ -223,7 +223,7 @@ class TestAssertEnqueued:
         await oban.enqueue_many(
             Alpha.new(),
             Alpha.new({"id": 1, "xd": 1}),
-            Omega.new({"id": 1, "xd": 2}),
+            Omega.new({"id": 1, "xd": 2}, meta={"batch": 1, "source": "api"}),
         )
 
         await assert_enqueued(worker=Alpha)
@@ -232,6 +232,7 @@ class TestAssertEnqueued:
         await assert_enqueued(worker=Omega, args={})
         await assert_enqueued(worker=Omega, args={"id": 1})
         await assert_enqueued(worker=Omega, args={"id": 1, "xd": 2})
+        await assert_enqueued(worker=Omega, meta={"batch": 1})
         await assert_enqueued(worker=Omega, oban="Oban")
 
     async def test_assert_enqueued_with_scheduled_in(self, oban_instance):
