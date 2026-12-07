@@ -34,8 +34,9 @@ class FrequentScheduledWorker:
         pass
 
 
-def build_metrics(interval=1.0):
+def build_metrics(interval=1.0, cronitor_interval=30.0):
     return Metrics(
+        cronitor_interval=cronitor_interval,
         leader=None,
         name="Oban",
         node="worker.1",
@@ -60,6 +61,10 @@ class TestMetricsValidation:
 
         with pytest.raises(ValueError, match="interval must be positive"):
             build_metrics(interval=-1.0)
+
+    def test_cronitor_interval_must_be_positive(self):
+        with pytest.raises(ValueError, match="cronitor_interval must be positive"):
+            build_metrics(cronitor_interval=0)
 
 
 class TestMetricsConfig:
@@ -116,6 +121,51 @@ class TestMetricsBroadcast:
 
             limits = {check["queue"]: check["local_limit"] for check in checks}
             assert limits == {"alpha": 2, "gamma": 3}
+
+    @pytest.mark.oban(queues={"alpha": 2, "gamma": 3}, metrics={"interval": 60})
+    async def test_skips_queues_that_have_not_started(self, oban_instance):
+        received = asyncio.Queue()
+
+        def callback(_channel, payload):
+            received.put_nowait(payload)
+
+        async with oban_instance() as oban:
+            await oban._notifier.listen("gossip", callback)
+
+            oban._producers["gamma"]._started_at = None
+
+            await oban._metrics.broadcast()
+
+            payload = await asyncio.wait_for(received.get(), timeout=0.5)
+
+            assert [check["queue"] for check in payload["checks"]] == ["alpha"]
+
+    @pytest.mark.oban(queues={"default": 1}, metrics={"interval": 60})
+    async def test_broadcasts_metrics_when_gossip_fails(
+        self, oban_instance, monkeypatch
+    ):
+        received = asyncio.Queue()
+
+        def callback(_channel, payload):
+            received.put_nowait(payload)
+
+        async def fail():
+            raise RuntimeError("gossip failed")
+
+        async with oban_instance() as oban:
+            await oban._notifier.listen("metrics", callback)
+
+            monkeypatch.setattr(oban._metrics, "_broadcast_checks", fail)
+
+            await oban.enqueue(MetricsTestWorker.new({}))
+            await with_backoff(lambda: len(oban._metrics._buffer) > 0)
+
+            with pytest.raises(RuntimeError, match="gossip failed"):
+                await oban._metrics.broadcast()
+
+            payload = await asyncio.wait_for(received.get(), timeout=0.5)
+
+            assert payload["metrics"]
 
     @pytest.mark.oban(queues={"default": 5}, metrics={"interval": 0.01})
     async def test_broadcasts_periodically_via_loop(self, oban_instance):
