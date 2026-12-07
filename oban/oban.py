@@ -1152,7 +1152,12 @@ class Oban:
 
         self._producers[queue] = producer
 
-        await producer.start()
+        try:
+            await producer.start()
+        except Exception:
+            del self._producers[queue]
+
+            raise
 
     @_scoped
     async def stop_queue(self, queue: str, *, node: str | None = None) -> None:
