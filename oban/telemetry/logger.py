@@ -24,6 +24,8 @@ JOB_FIELDS = [
     "tags",
 ]
 
+LOOP_SKIPPED = {"name", "system_time"}
+
 
 class _LoggerHandler:
     def __init__(self):
@@ -106,7 +108,7 @@ class _LoggerHandler:
         }
 
     def _format_loop_event(self, name: str, meta: dict[str, Any]) -> dict[str, Any]:
-        data = {key: val for key, val in meta.items() if key != "system_time"}
+        data = {key: val for key, val in meta.items() if key not in LOOP_SKIPPED}
 
         if "duration" in data:
             data["duration"] = self._to_ms(data["duration"])

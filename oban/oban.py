@@ -1224,14 +1224,13 @@ class Oban:
         await self._notifier.notify("signal", {**payload, "ident": ident})
 
     async def _on_signal(self, _channel: str, payload: dict) -> None:
-        # Every listener receives the same payload, so pop from a copy
         payload = dict(payload)
         ident = payload.pop("ident", "any")
 
         if ident != "any" and ident != f"{self._name}.{self._node}":
             return
 
-        # Signals from Elixir also carry the options that targeted them, which aren't queue options
+        # Ignore signals from Elixir that carry unsupported options
         payload.pop("node", None)
         payload.pop("local_only", None)
 

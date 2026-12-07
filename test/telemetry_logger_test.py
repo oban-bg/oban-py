@@ -98,7 +98,7 @@ class TestLoggerHandler:
         telemetry.execute("oban.pruner.prune.start", {"system_time": 1})
         telemetry.execute(
             "oban.pruner.prune.stop",
-            {"count": 5, "duration": 1_234_000, "system_time": 1},
+            {"count": 5, "duration": 1_234_000, "name": "oban", "system_time": 1},
         )
         telemetry.execute(
             "oban.stager.stage.exception",
