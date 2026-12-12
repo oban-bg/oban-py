@@ -8,10 +8,9 @@ from datetime import UTC, datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
-import orjson
-
 from . import telemetry
 from ._looper import Loop, Looper
+from ._serialization import encode_json
 from .worker import worker_name
 
 logger = logging.getLogger(__name__)
@@ -64,8 +63,7 @@ NICKNAMES = {
 
 
 def cron_hash(expression: str, worker: str, opts: dict) -> str:
-    opts_bytes = orjson.dumps(opts, option=orjson.OPT_SORT_KEYS)
-    data = f"{expression}:{worker}:".encode() + opts_bytes
+    data = f"{expression}:{worker}:{encode_json(opts, sort_keys=True)}".encode()
     hash = hashlib.sha256(data).hexdigest()
 
     return hash[:8]

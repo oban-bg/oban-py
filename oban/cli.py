@@ -13,8 +13,6 @@ from pathlib import Path
 from typing import Any
 
 import click
-import orjson
-from psycopg.types.json import set_json_dumps, set_json_loads
 from psycopg_pool import AsyncConnectionPool
 
 from oban import __version__
@@ -437,9 +435,6 @@ def _start(
     cron_paths: str | None,
     dry_run: bool,
 ) -> None:
-    set_json_dumps(orjson.dumps)
-    set_json_loads(orjson.loads)
-
     node = conf.node or _default_node()
 
     async def run() -> None:

@@ -4,16 +4,17 @@ import asyncio
 import base64
 import gzip
 import inspect
+import json
 import logging
 from collections import defaultdict
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from uuid import uuid4
 
-import orjson
 from psycopg import AsyncConnection, InterfaceError, OperationalError, sql
 
 from ._backoff import jittery_exponential
+from ._serialization import encode_json
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +31,8 @@ def encode_payload(payload: dict) -> str:
     Returns:
         Base64-encoded gzipped JSON string
     """
-    dumped = orjson.dumps(payload, option=orjson.OPT_NON_STR_KEYS)
-    zipped = gzip.compress(dumped)
+    dumped = encode_json(payload)
+    zipped = gzip.compress(dumped.encode())
 
     return base64.b64encode(zipped).decode("ascii")
 
@@ -50,13 +51,13 @@ def decode_payload(payload: str) -> dict:
     """
     # Payloads created by SQL queries won't be encoded or compressed.
     if payload.startswith("{"):
-        return orjson.loads(payload)
+        return json.loads(payload)
     else:
         # Elixir prefixes compressed payloads with "Z:"
         decoded = base64.b64decode(payload.removeprefix("Z:"))
         unzipped = gzip.decompress(decoded)
 
-        return orjson.loads(unzipped.decode("utf-8"))
+        return json.loads(unzipped)
 
 
 def build_notifier(spec: dict[str, Any], query: Query) -> Notifier:
