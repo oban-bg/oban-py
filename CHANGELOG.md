@@ -72,6 +72,72 @@ any wheels, which made installing Oban dependent on build tools.
 Oban now includes a pure Python encoder instead of `erlpack` and its `six` dependency. There are
 fewer dependencies, simpler builds, and full compatibility with Oban for other ecosystems.
 
+## v0.8.1 — 2026-12-12
+
+### Changes
+
+- [Deps] Replace `orjson` with the standard library `json` module
+
+  An unpatched vulnerability was disclosed in every recent `orjson` release, covering both
+  serialization and parsing of untrusted data. The `orjson` dependency was removed, and JSON
+  encoding/decoding now uses the standard library.
+
+  Jobs inserted from `oban start` can no longer have `datetime`, `UUID`, enum, or dataclass values
+  in args or meta, which already raised when inserting from anywhere else.
+
+  Oban Pro must be upgraded to v0.8.2 along with this release.
+
+### Bug Fixes
+
+- [Cron] Stop sending a second notification for cron jobs
+
+  Inserting a job already notifies its queue, so the scheduler's own notification woke each queue
+  twice. It also announced queues whose cron jobs were inserted as scheduled and weren't ready to
+  run.
+
+- [Cron] Trim whitespace around cron expressions
+
+  Cron expressions with leading or trailing whitespace, including padded nicknames like
+  `" @hourly "`, were rejected as having an incorrect number of fields.
+
+- [Job] Reject an empty fields list for unique jobs
+
+  Passing `fields: []` in unique options was accepted, which made every job with the same period
+  and state group conflict regardless of worker, queue, or args. An empty list now raises a
+  validation error, as at least one field is required.
+
+- [Metrics] Bound metrics memory between broadcasts
+
+  Values are now folded into their gauge and sketch as jobs finish, which keeps memory
+  proportional to the number of distinct queue, worker, and state combinations.
+
+- [Metrics] Scope job metrics to the instance that ran them
+
+  The metrics reporter recorded every job event in the process, so two instances with metrics
+  enabled would each count and broadcast the other's jobs under their own name. Each instance now
+  records only the jobs it executed.
+
+- [Metrics] Skip gossip for queues that haven't started yet
+
+  Queues that were instantiated but never started no longer break gossip, and a gossip failure no
+  longer prevents metrics from being broadcast.
+
+- [Oban] Deregister queues that fail to start
+
+  A queue whose producer failed to start was still tracked by the instance as though it were
+  running.
+
+- [Producer] Keep producers registered during graceful shutdown
+
+  The refresher now keeps running until every producer has finished draining, and a producer that
+  has removed its own record won't be re-registered by a late refresh.
+
+- [Producer] Report only jobs left executing as orphaned
+
+  The `orphaned` ids in `oban.queue.shutdown` now list the jobs that were actually left executing
+  for the lifeline to rescue. Previously they listed every job still running when the grace period
+  ended, including any that finished as they were cancelled.
+
 ## v0.8.0 — 2026-11-16
 
 ### Enhancements
