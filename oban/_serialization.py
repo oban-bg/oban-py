@@ -1,12 +1,21 @@
 from __future__ import annotations
 
 import copy
+import json
 import pickle
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ._executor import AckAction
     from .job import Job
+
+
+def encode_json(data: Any, *, sort_keys: bool = False) -> str:
+    # Unique lock keys and cron names are derived from this output, so it must remain compact
+    # and unescaped to match across versions.
+    return json.dumps(
+        data, ensure_ascii=False, separators=(",", ":"), sort_keys=sort_keys
+    )
 
 
 def serialize_job(job: Job) -> bytes:

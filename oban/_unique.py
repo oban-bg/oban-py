@@ -4,9 +4,8 @@ from datetime import timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, TypedDict
 
-import orjson
-
 from . import _period
+from ._serialization import encode_json
 
 if TYPE_CHECKING:
     from .job import Job
@@ -132,7 +131,7 @@ def unique_lock_key(prefix: str, job: Job) -> str:
     unique = job.extra["unique"]
     data = [prefix, unique["group"], unique["keys"], unique_values(job)]
 
-    return orjson.dumps(data, option=orjson.OPT_SORT_KEYS).decode()
+    return encode_json(data, sort_keys=True)
 
 
 def unique_conditions(job: Job) -> tuple[str, dict[str, Any]]:

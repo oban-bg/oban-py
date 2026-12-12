@@ -12,10 +12,9 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any, TypeVar
 
-import orjson
-
 from ._extensions import use_ext
 from ._recorded import encode_recorded
+from ._serialization import encode_json
 from ._unique import UniqueOptions, normalize_unique
 
 
@@ -301,7 +300,7 @@ class Job:
         parts = [
             f"id={self.id}",
             f"worker={worker_name}",
-            f"args={orjson.dumps(self.args)}",
+            f"args={encode_json(self.args)}",
             f"queue={self.queue}",
             f"state={self.state}",
         ]

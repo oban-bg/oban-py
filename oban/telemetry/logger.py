@@ -1,8 +1,7 @@
 import logging
 from typing import Any
 
-import orjson
-
+from .._serialization import encode_json
 from . import core
 
 # Successful work is logged when it stops, so only job starts are worth logging on their own
@@ -40,7 +39,7 @@ class _LoggerHandler:
 
         data = self._format_event(name, meta)
         level = self._get_level(name)
-        message = orjson.dumps(data).decode()
+        message = encode_json(data)
 
         self.logger.log(level, message)
 
