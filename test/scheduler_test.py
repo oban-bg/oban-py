@@ -1,5 +1,6 @@
 import random
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -168,6 +169,17 @@ class TestExpressionIsNow:
         sunday = datetime.now().replace(year=2025, month=10, day=12)
 
         assert Expression.parse("* * * * SUN").is_now(sunday)
+
+    def test_fixed_hours_only_match_the_first_pass_through_a_repeated_hour(self):
+        chicago = ZoneInfo("America/Chicago")
+        first = datetime(2026, 11, 1, 6, 30, tzinfo=UTC).astimezone(chicago)
+        second = datetime(2026, 11, 1, 7, 30, tzinfo=UTC).astimezone(chicago)
+
+        assert Expression.parse("30 1 * * *").is_now(first)
+        assert not Expression.parse("30 1 * * *").is_now(second)
+
+        assert Expression.parse("30 * * * *").is_now(first)
+        assert Expression.parse("30 * * * *").is_now(second)
 
 
 class TestScheduledRegistration:

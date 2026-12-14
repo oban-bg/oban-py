@@ -283,6 +283,9 @@ class Expression:
         """Check whether a cron expression matches the current date and time."""
         time = time or datetime.now(UTC)
 
+        if time.fold and len(self.hours) < len(HRS_SET):
+            return False
+
         return (
             time.isoweekday() % 7 in self.weekdays
             and time.month in self.months
