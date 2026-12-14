@@ -283,9 +283,17 @@ class Expression:
         """Check whether a cron expression matches the current date and time."""
         time = time or datetime.now(UTC)
 
-        if time.fold and len(self.hours) < len(HRS_SET):
+        if len(self.hours) == len(HRS_SET):
+            return self._matches(time)
+
+        if time.fold:
             return False
 
+        return self._matches(time) or any(
+            self._matches(skipped) for skipped in self._skipped(time)
+        )
+
+    def _matches(self, time: datetime) -> bool:
         return (
             time.isoweekday() % 7 in self.weekdays
             and time.month in self.months
@@ -293,6 +301,17 @@ class Expression:
             and time.hour in self.hours
             and time.minute in self.minutes
         )
+
+    @staticmethod
+    def _skipped(time: datetime) -> list[datetime]:
+        if time.tzinfo is None:
+            return []
+
+        minute = timedelta(minutes=1)
+        before = (time.astimezone(UTC) - minute).astimezone(time.tzinfo)
+        elapsed = time.replace(tzinfo=None) - before.replace(tzinfo=None)
+
+        return [time - minute * step for step in range(1, elapsed // minute)]
 
 
 class Scheduler(Looper):

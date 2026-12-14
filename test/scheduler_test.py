@@ -181,6 +181,17 @@ class TestExpressionIsNow:
         assert Expression.parse("30 * * * *").is_now(first)
         assert Expression.parse("30 * * * *").is_now(second)
 
+    def test_fixed_hours_within_a_skipped_hour_match_just_after_it(self):
+        chicago = ZoneInfo("America/Chicago")
+        before = datetime(2026, 3, 8, 7, 59, tzinfo=UTC).astimezone(chicago)
+        after = datetime(2026, 3, 8, 8, 0, tzinfo=UTC).astimezone(chicago)
+
+        assert not Expression.parse("30 2 * * *").is_now(before)
+        assert Expression.parse("30 2 * * *").is_now(after)
+        assert not Expression.parse("30 2 * * *").is_now(after + timedelta(minutes=1))
+
+        assert not Expression.parse("30 * * * *").is_now(after)
+
 
 class TestScheduledRegistration:
     @pytest.fixture(autouse=True)
