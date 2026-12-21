@@ -67,6 +67,7 @@ docs = [
   "sphinx-click>=6.2.0",
   "sphinx-autodoc-typehints>=3.13.10",
   "sphinx-design>=0.7.0",
+  "sphinx-llm>=1.2.0",
 ]
 
 [tool.uv]

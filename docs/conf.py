@@ -31,10 +31,11 @@ extensions = [
     "sphinx_autodoc_typehints",  # Better type hint rendering
     "sphinx_design",  # Tabs, cards, and other UI components
     "myst_parser",  # Markdown support
+    "sphinx_llm.txt",  # Markdown pages and an llms.txt index for agents
 ]
 
 templates_path = ["_templates"]
-exclude_patterns = [".DS_Store"]
+exclude_patterns = [".DS_Store", "_build"]
 
 # -- Options for HTML output -------------------------------------------------
 
@@ -78,8 +79,11 @@ napoleon_numpy_docstring = False
 napoleon_include_init_with_doc = True
 napoleon_include_private_with_doc = False
 napoleon_include_special_with_doc = True
-napoleon_use_admonition_for_examples = True
-napoleon_use_admonition_for_notes = True
+# The Markdown build can't render admonitions, so examples and notes fall back to plain headings.
+# Sphinx injects `tags` into this file, which linters and type checkers can't see.
+markdown_build = tags.has("sphinx_llm_markdown")  # noqa: F821  # ty: ignore[unresolved-reference]
+napoleon_use_admonition_for_examples = not markdown_build
+napoleon_use_admonition_for_notes = not markdown_build
 napoleon_use_admonition_for_references = False
 napoleon_use_ivar = False
 napoleon_use_param = True
@@ -112,3 +116,9 @@ myst_enable_extensions = [
     "fieldlist",  # Field lists
     "substitution",  # Substitutions
 ]
+
+# Markdown pages and llms.txt, published as `page.md` beside each `page.html`
+llms_txt_suffix_mode = "replace"
+
+# Keyword-only markers in signatures are kept as inline code, which is all Markdown needs
+llms_txt_suppress_unknown_node_warnings = ["abbreviation"]
